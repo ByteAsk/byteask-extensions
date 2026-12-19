@@ -74,7 +74,7 @@ export class AppServerRpc {
    * start and exits immediately when nobody's logged in, printing "You're
    * not signed in to ByteAsk. Run: byteask login ...") can emit its one and
    * only useful stderr line and exit within milliseconds -- before any
-   * external handler exists to catch it. Buffering here means the 'exit'
+   * external handler exists to catch it. Buffering here means the 'close'
    * handler below can still surface that real message instead of a generic
    * "byteask app-server exited".
    */
@@ -95,17 +95,16 @@ export class AppServerRpc {
     const rl = readline.createInterface({ input: this.proc.stdout });
     rl.on('line', (line) => this.handleLine(line));
 
-    this.proc.stderr.setEncoding('utf8');
-    this.proc.stderr.on('data', (chunk: string) => {
-      for (const line of chunk.split('\n')) {
-        if (line.trim() !== '') {
-          this.stderrBuffer.push(line);
-          this.onErrorLine?.(line);
-        }
+    const stderr = readline.createInterface({ input: this.proc.stderr, crlfDelay: Infinity });
+    stderr.on('line', (line) => {
+      if (line.trim() !== '') {
+        this.stderrBuffer.push(line);
+        this.onErrorLine?.(line);
       }
     });
 
-    this.proc.on('exit', (code) => {
+    // Wait for the diagnostic streams to drain before reporting the failure.
+    this.proc.on('close', (code) => {
       this.disposed = true;
       const detail = this.stderrBuffer.slice(-5).join(' ');
       const message = detail
